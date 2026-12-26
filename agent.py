@@ -6,6 +6,7 @@ from pathlib import Path
 import httpx
 from bs4 import BeautifulSoup
 from dotenv import load_dotenv
+from duckduckgo_search import DDGS
 from pydantic_ai import Agent, ModelRetry, RunContext
 from pydantic_ai.usage import UsageLimits
 
@@ -17,8 +18,7 @@ OUTPUTS_DIR = Path("outputs").resolve()
 OUTPUTS_DIR.mkdir(exist_ok=True)
 TRACES_FILE = Path("traces.jsonl")
 
-# Swap to 'openai:gpt-4o-mini' or 'anthropic:claude-3-5-haiku-latest' if preferred
-MODEL_NAME = os.getenv("AGENT_MODEL", "google-gla:gemini-2.5-flash")
+MODEL_NAME = os.getenv("AGENT_MODEL", "google-gla:gemini-3.5-flash-lite")
 
 agent = Agent(
     MODEL_NAME,
@@ -45,17 +45,38 @@ def log_trace(tool: str, args: dict, status: str, latency_s: float) -> None:
 
 
 @agent.tool
-async def web_search(ctx: RunContext[object], query: str) -> str:
+def web_search(ctx: RunContext[object], query: str) -> str:
     """Search the web and return the top 5 results (title, URL, snippet)."""
     start = time.perf_counter()
-    # TODO (Phase 2 - Task 3): Implement live web search using `duckduckgo_search` (DDGS).
-    # Steps:
-    #   1. Import DDGS from duckduckgo_search
-    #   2. Fetch max_results=5 for `query`
-    #   3. Format each result cleanly: title, href, body (truncate body to ~200 chars)
-    #   4. Wrap in try/except: log_trace(...) on success or error, and raise ModelRetry on failure
-    log_trace("web_search", {"query": query}, "not_implemented", time.perf_counter() - start)
-    raise ModelRetry("web_search is not implemented yet. Complete TODO in agent.py.")
+    try:
+        with DDGS() as ddgs:
+            results = list(ddgs.text(query, max_results=5))
+
+        if not results:
+            log_trace("web_search", {"query": query}, "empty", time.perf_counter() - start)
+            raise ModelRetry(
+                f"No search results found for '{query}'. Try a broader or rephrased query."
+            )
+
+        formatted = []
+        for i, item in enumerate(results, start=1):
+            title = item.get("title") or "No title"
+            url = item.get("href") or ""
+            snippet = (item.get("body") or "")[:200]
+            formatted.append(f"{i}. {title}\n   URL: {url}\n   Snippet: {snippet}")
+
+        log_trace("web_search", {"query": query}, "success", time.perf_counter() - start)
+        return "\n\n".join(formatted)
+    except ModelRetry:
+        raise
+    except Exception as e:
+        log_trace(
+            "web_search",
+            {"query": query},
+            f"error: {type(e).__name__}",
+            time.perf_counter() - start,
+        )
+        raise ModelRetry(f"Search failed for '{query}' ({e}). Try a simpler query.")
 
 
 @agent.tool
@@ -77,7 +98,12 @@ async def fetch_webpage(ctx: RunContext[object], url: str) -> str:
             log_trace("fetch_webpage", {"url": url}, "success", time.perf_counter() - start)
             return text
     except (httpx.TimeoutException, httpx.HTTPStatusError, httpx.RequestError) as e:
-        log_trace("fetch_webpage", {"url": url}, f"error: {type(e).__name__}", time.perf_counter() - start)
+        log_trace(
+            "fetch_webpage",
+            {"url": url},
+            f"error: {type(e).__name__}",
+            time.perf_counter() - start,
+        )
         # Return actionable feedback so the LLM self-corrects instead of crashing
         raise ModelRetry(f"Failed to fetch {url} ({e}). Pick a different source URL.")
 
@@ -86,19 +112,54 @@ async def fetch_webpage(ctx: RunContext[object], url: str) -> str:
 def save_report(ctx: RunContext[object], filename: str, markdown_content: str) -> str:
     """Save a Markdown report inside the sandboxed ./outputs/ directory."""
     start = time.perf_counter()
-    # TODO (Phase 2 - Task 5): Implement sandboxed file writing.
-    # Security requirements:
-    #   1. Strip path separators / prevent path traversal (e.g., reject '../')
-    #   2. Ensure filename ends with '.md'
-    #   3. Resolve target path and verify `target.parent == OUTPUTS_DIR`
-    #   4. Write `markdown_content` to target, call log_trace(...), and return confirmation string
-    log_trace("save_report", {"filename": filename}, "not_implemented", time.perf_counter() - start)
-    raise ModelRetry("save_report is not implemented yet. Complete TODO in agent.py.")
+    try:
+        raw_name = filename.strip()
+        if not raw_name:
+            raise ValueError("Filename cannot be empty.")
+
+        # Block subdirectories, null bytes, and drive prefixes
+        if (
+            "/" in raw_name
+            or "\\" in raw_name
+            or "\x00" in raw_name
+            or Path(raw_name).name != raw_name
+        ):
+            raise ValueError(
+                "Invalid filename: provide a plain filename with no directory paths."
+            )
+
+        safe_name = raw_name if raw_name.lower().endswith(".md") else f"{raw_name}.md"
+        if safe_name in {".", ".."} or safe_name.lower() == ".md":
+            raise ValueError("Invalid filename.")
+
+        # Resolve symlinks/relative segments and enforce sandbox boundary
+        target = (OUTPUTS_DIR / safe_name).resolve()
+        if target.parent != OUTPUTS_DIR:
+            raise ValueError("Path traversal blocked: cannot write outside ./outputs/.")
+
+        target.write_text(markdown_content, encoding="utf-8")
+        log_trace(
+            "save_report",
+            {"filename": safe_name},
+            "success",
+            time.perf_counter() - start,
+        )
+        return f"Report saved successfully to outputs/{safe_name}"
+    except (ValueError, OSError) as e:
+        log_trace(
+            "save_report",
+            {"filename": filename},
+            f"error: {type(e).__name__}",
+            time.perf_counter() - start,
+        )
+        raise ModelRetry(
+            f"Failed to save report '{filename}' ({e}). "
+            "Use a simple filename like 'research_report.md'."
+        )
 
 
 def run_agent(prompt: str) -> ResearchReport:
     """Execute the agent with strict step and token guardrails."""
-    # TODO (Phase 2 - Task 6): Tune request_limit and total_tokens_limit for your model/budget.
     result = agent.run_sync(
         prompt,
         usage_limits=UsageLimits(
