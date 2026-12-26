@@ -45,7 +45,7 @@ def log_trace(tool: str, args: dict, status: str, latency_s: float) -> None:
 
 
 @agent.tool
-async def web_search(ctx: RunContext[None], query: str) -> str:
+async def web_search(ctx: RunContext[object], query: str) -> str:
     """Search the web and return the top 5 results (title, URL, snippet)."""
     start = time.perf_counter()
     # TODO (Phase 2 - Task 3): Implement live web search using `duckduckgo_search` (DDGS).
@@ -59,7 +59,7 @@ async def web_search(ctx: RunContext[None], query: str) -> str:
 
 
 @agent.tool
-async def fetch_webpage(ctx: RunContext[None], url: str) -> str:
+async def fetch_webpage(ctx: RunContext[object], url: str) -> str:
     """Fetch and extract plain text from a URL with timeout and error recovery."""
     start = time.perf_counter()
     try:
@@ -83,7 +83,7 @@ async def fetch_webpage(ctx: RunContext[None], url: str) -> str:
 
 
 @agent.tool
-def save_report(ctx: RunContext[None], filename: str, markdown_content: str) -> str:
+def save_report(ctx: RunContext[object], filename: str, markdown_content: str) -> str:
     """Save a Markdown report inside the sandboxed ./outputs/ directory."""
     start = time.perf_counter()
     # TODO (Phase 2 - Task 5): Implement sandboxed file writing.
