@@ -18,7 +18,7 @@ OUTPUTS_DIR = Path("outputs").resolve()
 OUTPUTS_DIR.mkdir(exist_ok=True)
 TRACES_FILE = Path("traces.jsonl")
 
-MODEL_NAME = os.getenv("AGENT_MODEL", "google-gla:gemini-3.5-flash-lite")
+MODEL_NAME = os.getenv("AGENT_MODEL", "google:gemini-3.5-flash-lite")
 
 agent = Agent(
     MODEL_NAME,
