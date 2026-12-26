@@ -12,8 +12,14 @@ class ResearchReport(BaseModel):
     sources: list[str] = Field(
         description="Exact URLs successfully fetched during research"
     )
-    # TODO (Phase 1): Optionally add a `confidence_score: float` (0.0 to 1.0)
-    # or `limitations: list[str]` field for unverified/missing information.
+    confidence_score: float = Field(
+        ge=0.0,
+        le=1.0,
+        description="Confidence in the result, from 0.0 to 1.0",
+    )
+    limitations: list[str] = Field(
+        description="Unverified or missing information (empty list if none)"
+    )
 
 
 class EvalCase(BaseModel):
