@@ -2,8 +2,7 @@
 
 A production-oriented, tool-calling AI research agent built with **Pydantic AI** featuring strict structured outputs, automatic tool error recovery (`ModelRetry`), execution guardrails (`UsageLimits`), sandboxed filesystem access, JSONL observability traces, a color-coded **Streamlit** trace viewer, and a 20-case automated evaluation suite.
 
-<!-- Replace with your 60-second demo GIF or Loom walkthrough -->
-> **Demo:** `[Insert 60-second GIF / Loom walkthrough here]`
+![Resilient Research Agent](res_agent.png)
 
 ---
 
