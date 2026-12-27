@@ -6,7 +6,7 @@ from pathlib import Path
 import httpx
 from bs4 import BeautifulSoup
 from dotenv import load_dotenv
-from duckduckgo_search import DDGS
+from ddgs import DDGS
 from pydantic_ai import Agent, ModelRetry, RunContext
 from pydantic_ai.usage import UsageLimits
 
@@ -25,8 +25,10 @@ agent = Agent(
     output_type=ResearchReport,
     system_prompt=(
         "You are a technical research agent. Use your tools to gather verified facts. "
-        "Never invent URLs or statistics. If a webpage fails to load, try a different "
-        "source URL instead of guessing. When finished, return a structured ResearchReport."
+        "Run at most 2 web_search calls per question, then call fetch_webpage on 1-2 "
+        "relevant URLs from the results before writing the report. Never invent URLs "
+        "or statistics. If a webpage fails to load, try a different source URL instead "
+        "of guessing. When finished, return a structured ResearchReport."
     ),
 )
 
@@ -50,22 +52,38 @@ def web_search(ctx: RunContext[object], query: str) -> str:
     start = time.perf_counter()
     try:
         with DDGS() as ddgs:
-            results = list(ddgs.text(query, max_results=5))
+            raw = list(ddgs.text(query, region="wt-wt", max_results=5))
+
+        results = [r for r in raw if r.get("href") and r.get("title")]
 
         if not results:
-            log_trace("web_search", {"query": query}, "empty", time.perf_counter() - start)
+            log_trace(
+                "web_search",
+                {"query": query, "result_count": 0},
+                "empty",
+                time.perf_counter() - start,
+            )
             raise ModelRetry(
-                f"No search results found for '{query}'. Try a broader or rephrased query."
+                f"No usable search results found for '{query}'. Try a broader or rephrased query."
             )
 
         formatted = []
         for i, item in enumerate(results, start=1):
-            title = item.get("title") or "No title"
-            url = item.get("href") or ""
+            title = item["title"]
+            url = item["href"]
             snippet = (item.get("body") or "")[:200]
             formatted.append(f"{i}. {title}\n   URL: {url}\n   Snippet: {snippet}")
 
-        log_trace("web_search", {"query": query}, "success", time.perf_counter() - start)
+        log_trace(
+            "web_search",
+            {
+                "query": query,
+                "result_count": len(results),
+                "top_url": results[0]["href"],
+            },
+            "success",
+            time.perf_counter() - start,
+        )
         return "\n\n".join(formatted)
     except ModelRetry:
         raise
