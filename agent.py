@@ -176,8 +176,8 @@ def save_report(ctx: RunContext[object], filename: str, markdown_content: str) -
         )
 
 
-def run_agent(prompt: str) -> ResearchReport:
-    """Execute the agent with strict step and token guardrails."""
+def run_agent_with_usage(prompt: str) -> tuple[ResearchReport, object]:
+    """Execute the agent with guardrails and return both output and usage stats."""
     result = agent.run_sync(
         prompt,
         usage_limits=UsageLimits(
@@ -185,7 +185,13 @@ def run_agent(prompt: str) -> ResearchReport:
             total_tokens_limit=15000,
         ),
     )
-    return result.output
+    return result.output, result.usage
+
+
+def run_agent(prompt: str) -> ResearchReport:
+    """Execute the agent with strict step and token guardrails."""
+    report, _ = run_agent_with_usage(prompt)
+    return report
 
 
 if __name__ == "__main__":
